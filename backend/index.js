@@ -10,7 +10,7 @@ const path = require("path");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const rateLimit = require("express-rate-limit");
-const { isPasswordHash, verifyPassword } = require("./adminPassword");
+const { createPasswordHash, isPasswordHash, verifyPassword } = require("./adminPassword");
 const { type } = require("os");
 const { log } = require("console");
 
@@ -264,6 +264,10 @@ const Users = mongoose.model('Users',{
     password:{
         type:String,
     },
+    authVersion:{
+        type:Number,
+        default:0,
+    },
     cartData:{
         type:Object,
     },
@@ -273,11 +277,36 @@ const Users = mongoose.model('Users',{
     }
 })
 
+function createUserToken(user) {
+    return jwt.sign({
+        user:{
+            id:user.id,
+            authVersion:user.authVersion || 0,
+        }
+    },userJwtSecret);
+}
+
+async function verifyUserPassword(password, storedPassword) {
+    if (typeof password !== "string" || typeof storedPassword !== "string") {
+        return false;
+    }
+    return isPasswordHash(storedPassword)
+        ? verifyPassword(password, storedPassword)
+        : password === storedPassword;
+}
+
 // Creating Endpoint For Registering the User
 app.post('/signup',async (req,res)=>{
+    const { username, email, password } = req.body || {};
+    if (
+        typeof username !== "string" || !username.trim() ||
+        typeof email !== "string" || !email.trim() ||
+        typeof password !== "string" || password.length < 8
+    ) {
+        return res.status(400).json({success:false,errors:"Name, email, and a password of at least 8 characters are required."});
+    }
 
-
-    let check = await Users.findOne({email:req.body.email});
+    let check = await Users.findOne({email:email.trim()});
     if (check) {
         return res.status(400).json({success:false,errors:"existing user found with same email address"})
     }
@@ -286,36 +315,33 @@ app.post('/signup',async (req,res)=>{
         cart[i]=0;
     }
     const user = new Users({
-        name:req.body.username,
-        email:req.body.email,
-        password:req.body.password,
+        name:username.trim(),
+        email:email.trim(),
+        password:createPasswordHash(password),
         cartData:cart,
     })
 
     await user.save();
 
-    const data = {
-        user:{
-            id:user.id
-        }
-    }
-
-    const token = jwt.sign(data,userJwtSecret);
+    const token = createUserToken(user);
     res.json({success:true,token})
 })
 
 // Creating Endpoint for User Login
 app.post('/login',async (req,res)=>{
-    let user = await Users.findOne({email:req.body.email});
+    const { email, password } = req.body || {};
+    if (typeof email !== "string" || typeof password !== "string") {
+        return res.status(400).json({success:false,errors:"Email and password are required."});
+    }
+    let user = await Users.findOne({email:email.trim()});
     if (user) {
-        const passCompare = req.body.password === user.password;
+        const passCompare = await verifyUserPassword(password, user.password);
         if (passCompare) {
-            const data = {
-                user:{
-                    id:user.id
-                }
+            if (!isPasswordHash(user.password)) {
+                user.password = createPasswordHash(password);
+                await user.save();
             }
-            const token = jwt.sign(data,userJwtSecret);
+            const token = createUserToken(user);
             res.json({success:true,token});
         }
         else{
@@ -347,18 +373,94 @@ app.get('/popularinwomen',async (req,res)=>{
     const fetchUser = async (req,res,next)=>{
         const token = req.header('auth-token');
         if (!token) {
-            res.status(401).send({errors:"Please authenticate using valid token."})
+            return res.status(401).send({errors:"Please authenticate using valid token."})
         }
-        else{
-            try {
-                const data = jwt.verify(token,userJwtSecret);
-                req.user = data.user;
-                next();
-            } catch (error) {
-                res.status(401).send({errors:"please authenticate using a valid token"})
-            }
+
+        let data;
+        try {
+            data = jwt.verify(token,userJwtSecret);
+        } catch (error) {
+            return res.status(401).send({errors:"Please authenticate using a valid token"})
         }
+        if (!data.user || !data.user.id) {
+            return res.status(401).send({errors:"Please authenticate using a valid token"})
+        }
+        const user = await Users.findById(data.user.id);
+        if (!user || (data.user.authVersion || 0) !== (user.authVersion || 0)) {
+            return res.status(401).send({errors:"Please authenticate using a valid token"})
+        }
+        req.user = { id:user.id };
+        return next();
     }
+
+// Creating Endpoint For Viewing and Updating the User Profile
+app.get('/profile',fetchUser,async (req,res)=>{
+    const user = await Users.findById(req.user.id).select('name email password');
+    if (!user) {
+        return res.status(404).json({success:false,errors:"User account not found."});
+    }
+    return res.json({
+        success:true,
+        profile:{
+            name:user.name,
+            email:user.email,
+            hasPassword:Boolean(user.password),
+        },
+    });
+})
+
+app.patch('/profile',fetchUser,async (req,res)=>{
+    const { name, currentPassword, newPassword } = req.body || {};
+    if (name === undefined && currentPassword === undefined && newPassword === undefined) {
+        return res.status(400).json({success:false,errors:"Provide a name or password to update."});
+    }
+
+    const user = await Users.findById(req.user.id);
+    if (!user) {
+        return res.status(404).json({success:false,errors:"User account not found."});
+    }
+    if (name !== undefined) {
+        if (typeof name !== "string" || !name.trim() || name.trim().length > 100) {
+            return res.status(400).json({success:false,errors:"Name must be between 1 and 100 characters."});
+        }
+        user.name = name.trim();
+    }
+
+    let token;
+    if (currentPassword !== undefined || newPassword !== undefined) {
+        if (typeof currentPassword !== "string" || typeof newPassword !== "string" || newPassword.length < 8) {
+            return res.status(400).json({success:false,errors:"Enter your current password and a new password of at least 8 characters."});
+        }
+        if (!await verifyUserPassword(currentPassword, user.password)) {
+            return res.status(401).json({success:false,errors:"Current password is incorrect."});
+        }
+        user.password = createPasswordHash(newPassword);
+        user.authVersion = (user.authVersion || 0) + 1;
+    }
+
+    await user.save();
+    if (newPassword !== undefined) {
+        token = createUserToken(user);
+    }
+    return res.json({
+        success:true,
+        profile:{name:user.name,email:user.email,hasPassword:Boolean(user.password)},
+        ...(token ? {token} : {}),
+    });
+})
+
+app.delete('/profile',fetchUser,async (req,res)=>{
+    const { password } = req.body || {};
+    const user = await Users.findById(req.user.id);
+    if (!user) {
+        return res.status(404).json({success:false,errors:"User account not found."});
+    }
+    if (!await verifyUserPassword(password, user.password)) {
+        return res.status(401).json({success:false,errors:"Password is incorrect."});
+    }
+    await Users.deleteOne({_id:user._id});
+    return res.json({success:true});
+})
 
 // Creating Endpoint For Adding Products in CartData
 app.post('/addtocart',fetchUser,async (req,res)=>{
