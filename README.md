@@ -1,17 +1,33 @@
 # Shop Ni Mar
-## Alaman, Dodgie Mar U.
-## BSIT-MWA
-## CTINASSL - Information Assurance and Security
-## INF 241
 
-# (An E-commerce MERN stack website selling thrift clothes to men, women, and kids)
+Shop Ni Mar is a MERN-stack e-commerce website for browsing thrift clothing for men, women, and kids. Customers can explore product collections, view product details, and manage items in a shopping cart.
 
-Shop Ni Mar is an e-commerce website developed using the MERN Stack, designed to provide customers with a convenient and accessible online shopping experience for thrift clothing. The website offers a variety of clothing selections for men, women, and kids, allowing customers to explore different styles, discover new collections, and purchase affordable fashion items in one online platform.
+## Customer features
 
-The main objective of Shop Ni Mar is to make thrift shopping easier, more convenient, and accessible to different types of customers. Instead of physically visiting a thrift store to search for clothing, customers can browse available products, view product images and prices, explore discounted items, and add their preferred products to their shopping cart through the website.
+- Create an account and sign in with an email address and password.
+- Reveal or hide passwords on the login and sign-up forms.
+- View a profile with the account name and email address. The password is shown only as a masked indicator and is never displayed in plain text.
+- Update the account name or change the password. Changing a password requires the current password and signs out other active sessions.
+- Permanently delete the account after confirming the password. The associated saved cart is deleted with the account.
+- Browse men's, women's, and kids' clothing, featured collections, and popular products.
 
-Shop Ni Mar also includes a secure administrative panel, accessed through an admin login page, that allows the administrator to manage the website's product inventory. After signing in, through the admin panel, the administrator can add new clothing products, provide product information, upload product images, set regular and promotional prices, categorize products, and remove existing products from the product list.
+## Admin features
 
-The website is organized into several pages, including the homepage, men's page, women's page, kids' page, customer login and sign-up pages, a customer profile page for viewing and updating account details or deleting an account, and a shopping cart page, as well as a separate admin login page for the administrator. It also features product collections, popular products, exclusive promotional offers, and an email newsletter subscription section.
+The separate admin application provides a protected admin login and product management tools. Administrators can add products, set their details and prices, upload product images, and remove products.
 
-Overall, Shop Ni Mar aims to provide an organized and user-friendly online thrift shopping platform where customers can find affordable clothing for themselves and their families while allowing the administrator to manage the store's product listings efficiently.
+## Security
+
+Passwords are stored as hashes rather than plain text. Existing accounts with legacy plain-text passwords are upgraded to hashed passwords after a successful login. Profile and account-management actions require an authenticated customer session.
+
+## Technology
+
+- MongoDB for product and customer data
+- Express and Node.js for the API
+- React for the customer storefront
+- A separate React-based admin application for catalogue management
+
+## Project author
+
+Dodgie Mar U. Alaman
+
+BSIT-MWA · CTINASSL - Information Assurance and Security · INF 241
