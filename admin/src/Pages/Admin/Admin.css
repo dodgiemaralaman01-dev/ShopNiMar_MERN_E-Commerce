@@ -1,6 +1,6 @@
 .admin {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   min-height: calc(100vh - 106px);
   padding: 18px;
   gap: 18px;
@@ -12,11 +12,19 @@
   min-width: 0;
 }
 
+.admin > .list-product {
+  flex: 1 1 0;
+}
+
 @media (max-width: 800px) {
   .admin {
     flex-direction: column;
     min-height: 0;
     padding: 12px;
     gap: 12px;
+  }
+
+  .admin > .list-product {
+    flex: none;
   }
 }

@@ -115,7 +115,24 @@
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
 
+.profile-form textarea {
+  width: 100%;
+  min-height: 112px;
+  padding: 12px 14px;
+  border: 1px solid rgba(139,151,188,.3);
+  border-radius: 11px;
+  outline: none;
+  background: rgba(255,255,255,.68);
+  color: #252a3a;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
 .profile-form input:focus { border-color: rgba(96,121,255,.68); background: rgba(255,255,255,.88); box-shadow: 0 0 0 4px rgba(96,121,255,.11); }
+.profile-form textarea:focus { border-color: rgba(96,121,255,.68); background: rgba(255,255,255,.88); box-shadow: 0 0 0 4px rgba(96,121,255,.11); }
+.profile-address-hint { color: #73788c; font-size: 12px; line-height: 1.5; }
 .profile-password-field { position: relative; }
 .profile-form .profile-password-field input { padding-right: 58px; }
 .profile-password-toggle {
