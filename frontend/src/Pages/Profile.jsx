@@ -52,6 +52,8 @@ const Profile = () => {
   const navigate = useNavigate()
   const [profile, setProfile] = useState(null)
   const [name, setName] = useState('')
+  const [deliveryAddress, setDeliveryAddress] = useState('')
+  const [contactNumber, setContactNumber] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [deletePassword, setDeletePassword] = useState('')
@@ -72,6 +74,8 @@ const Profile = () => {
       .then((data) => {
         setProfile(data.profile)
         setName(data.profile.name)
+        setDeliveryAddress(data.profile.deliveryAddress || '')
+        setContactNumber(data.profile.contactNumber || '')
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false))
@@ -93,6 +97,8 @@ const Profile = () => {
       const data = await readApiResponse(response, 'Unable to update your profile.')
       setProfile(data.profile)
       setName(data.profile.name)
+      setDeliveryAddress(data.profile.deliveryAddress || '')
+      setContactNumber(data.profile.contactNumber || '')
       if (data.token) {
         localStorage.setItem('auth-token', data.token)
       }
@@ -109,6 +115,16 @@ const Profile = () => {
   const saveName = async (event) => {
     event.preventDefault()
     await updateProfile({ name }, 'Name updated.')
+  }
+
+  const saveDeliveryAddress = async (event) => {
+    event.preventDefault()
+    await updateProfile({ deliveryAddress }, 'Delivery address updated.')
+  }
+
+  const saveContactNumber = async (event) => {
+    event.preventDefault()
+    await updateProfile({ contactNumber }, 'Contact number updated.')
   }
 
   const savePassword = async (event) => {
@@ -196,6 +212,38 @@ const Profile = () => {
               onChange={(event) => setName(event.target.value)}
             />
             <button type="submit" disabled={saving}>Save name</button>
+          </form>
+
+          <form className="profile-form" onSubmit={saveDeliveryAddress}>
+            <h2>Delivery address</h2>
+            <label htmlFor="profile-delivery-address">Address</label>
+            <textarea
+              id="profile-delivery-address"
+              maxLength="500"
+              rows="4"
+              placeholder="Street, unit, city, region, and postal code"
+              value={deliveryAddress}
+              onChange={(event) => setDeliveryAddress(event.target.value)}
+            />
+            <small className="profile-address-hint">Up to 500 characters. You can leave this blank or update it anytime.</small>
+            <button type="submit" disabled={saving}>Save delivery address</button>
+          </form>
+
+          <form className="profile-form" onSubmit={saveContactNumber}>
+            <h2>Contact number</h2>
+            <label htmlFor="profile-contact-number">Phone</label>
+            <input
+              id="profile-contact-number"
+              type="tel"
+              autoComplete="tel"
+              maxLength="30"
+              pattern="[+()0-9 .-]{7,30}"
+              placeholder="e.g. +63 912 345 6789"
+              value={contactNumber}
+              onChange={(event) => setContactNumber(event.target.value)}
+            />
+            <small className="profile-address-hint">Use 7 to 15 digits. You can leave this blank or update it anytime.</small>
+            <button type="submit" disabled={saving}>Save contact number</button>
           </form>
 
           <form className="profile-form" onSubmit={savePassword}>

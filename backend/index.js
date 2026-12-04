@@ -244,6 +244,38 @@ app.post('/removeproduct',requireAdminOrigin,requireAdmin,async (req,res)=>{
     })
 })
 
+// Updating an existing product
+app.post('/editproduct',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    const { id, name, image, category, new_price, old_price } = req.body || {};
+    const productId = Number(id);
+    const newPrice = Number(new_price);
+    const oldPrice = Number(old_price);
+
+    if (!Number.isInteger(productId) || productId < 1 ||
+        typeof name !== 'string' || !name.trim() ||
+        typeof image !== 'string' || !image.trim() ||
+        typeof category !== 'string' || !category.trim() ||
+        new_price === undefined || new_price === null || String(new_price).trim() === '' ||
+        old_price === undefined || old_price === null || String(old_price).trim() === '' ||
+        !Number.isFinite(newPrice) || newPrice < 0 ||
+        !Number.isFinite(oldPrice) || oldPrice < 0) {
+        return res.status(400).json({ success: false, error: "Enter a title, picture, category, and valid prices." });
+    }
+
+    const product = await Product.findOneAndUpdate(
+        { id: productId },
+        { name: name.trim(), image: image.trim(), category: category.trim(), new_price: newPrice, old_price: oldPrice },
+        { new: true, runValidators: true }
+    );
+
+    if (!product) {
+        return res.status(404).json({ success: false, error: "Product not found." });
+    }
+
+    console.log("Product updated:", product.name);
+    return res.json({ success: true, product });
+})
+
 // Creating API for getting all products
 app.get('/allproducts',async (req,res)=>{
     let products = await Product.find({});
@@ -261,6 +293,16 @@ const Users = mongoose.model('Users',{
         type:String,
         unique:true,
     },
+    deliveryAddress:{
+        type:String,
+        default:'',
+        maxlength:500,
+    },
+    contactNumber:{
+        type:String,
+        default:'',
+        maxlength:30,
+    },
     password:{
         type:String,
     },
@@ -274,6 +316,181 @@ const Users = mongoose.model('Users',{
     date:{
         type:Date,
         default:Date.now,
+    }
+})
+
+// Admin view of registered users; return contact details only, never credentials or cart data.
+app.get('/admin/users',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    const users = await Users.find({}, { name: 1, email: 1, deliveryAddress: 1, contactNumber: 1, date: 1 })
+        .sort({ date: -1 })
+        .lean();
+    return res.json({ success: true, users });
+})
+
+app.patch('/admin/users/:id',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    const { name, email, password } = req.body || {};
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ success: false, error: "Invalid user ID." });
+    }
+    if (!cleanName || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ success: false, error: "Enter a valid name and email address." });
+    }
+    if (password !== undefined && (typeof password !== 'string' || password.length < 8)) {
+        return res.status(400).json({ success: false, error: "A new password must be at least 8 characters." });
+    }
+
+    try {
+        const user = await Users.findById(req.params.id);
+        if (!user) {
+            return res.status(404).json({ success: false, error: "User not found." });
+        }
+
+        user.name = cleanName;
+        user.email = cleanEmail;
+        if (password !== undefined) {
+            user.password = createPasswordHash(password);
+            user.authVersion = (user.authVersion || 0) + 1;
+        }
+        await user.save();
+
+        return res.json({
+            success: true,
+            user: {
+                _id: user._id,
+                name: user.name,
+                email: user.email,
+                deliveryAddress: user.deliveryAddress || '',
+                contactNumber: user.contactNumber || '',
+                date: user.date,
+            },
+        });
+    } catch (error) {
+        if (error && error.code === 11000) {
+            return res.status(409).json({ success: false, error: "That email address is already registered." });
+        }
+        console.error("Admin could not update user:", error);
+        return res.status(500).json({ success: false, error: "User could not be updated." });
+    }
+})
+
+app.delete('/admin/users/:id',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ success: false, error: "Invalid user ID." });
+    }
+
+    try {
+        const user = await Users.findByIdAndDelete(req.params.id);
+        if (!user) {
+            return res.status(404).json({ success: false, error: "User not found." });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Admin could not remove user:", error);
+        return res.status(500).json({ success: false, error: "User account could not be removed." });
+    }
+})
+
+app.get('/admin/users/:id/cart',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ success: false, error: "Invalid user ID." });
+    }
+
+    const user = await Users.findById(req.params.id).select('cartData').lean();
+    if (!user) {
+        return res.status(404).json({ success: false, error: "User not found." });
+    }
+
+    const cart = user.cartData && typeof user.cartData === 'object' ? user.cartData : {};
+    const cartEntries = Object.entries(cart)
+        .map(([productId, quantity]) => ({ productId: Number(productId), quantity: Number(quantity) }))
+        .filter((item) => Number.isInteger(item.productId) && item.productId > 0 && Number.isFinite(item.quantity) && item.quantity > 0);
+    const products = await Product.find({ id: { $in: cartEntries.map((item) => item.productId) } })
+        .select('id name image new_price')
+        .lean();
+    const productsById = new Map(products.map((product) => [product.id, product]));
+    const items = cartEntries.map(({ productId, quantity }) => {
+        const product = productsById.get(productId);
+        return {
+            productId,
+            quantity,
+            name: product ? product.name : `Unavailable product #${productId}`,
+            image: product ? product.image : '',
+            new_price: product ? product.new_price : null,
+        };
+    });
+
+    return res.json({ success: true, items });
+})
+
+app.patch('/admin/users/:id/cart/:productId',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    const productId = Number(req.params.productId);
+    const { quantity } = req.body || {};
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ success: false, error: "Invalid user ID." });
+    }
+    if (!Number.isInteger(productId) || productId < 1 || !Number.isSafeInteger(quantity) || quantity < 0) {
+        return res.status(400).json({ success: false, error: "Enter a whole-number quantity of zero or more." });
+    }
+
+    try {
+        const user = await Users.findById(req.params.id);
+        if (!user) {
+            return res.status(404).json({ success: false, error: "User not found." });
+        }
+        const cart = user.cartData && typeof user.cartData === 'object' ? { ...user.cartData } : {};
+        cart[productId] = quantity;
+        user.cartData = cart;
+        await user.save();
+        return res.json({ success: true, productId, quantity });
+    } catch (error) {
+        console.error("Admin could not update user cart:", error);
+        return res.status(500).json({ success: false, error: "Cart item could not be updated." });
+    }
+})
+
+app.delete('/admin/users/:id/cart/:productId',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    const productId = Number(req.params.productId);
+    if (!mongoose.isValidObjectId(req.params.id) || !Number.isInteger(productId) || productId < 1) {
+        return res.status(400).json({ success: false, error: "Invalid user or product ID." });
+    }
+
+    try {
+        const user = await Users.findById(req.params.id);
+        if (!user) {
+            return res.status(404).json({ success: false, error: "User not found." });
+        }
+        const cart = user.cartData && typeof user.cartData === 'object' ? { ...user.cartData } : {};
+        cart[productId] = 0;
+        user.cartData = cart;
+        await user.save();
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Admin could not remove item from user cart:", error);
+        return res.status(500).json({ success: false, error: "Cart item could not be removed." });
+    }
+})
+
+app.delete('/admin/users/:id/cart',requireAdminOrigin,requireAdmin,async (req,res)=>{
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ success: false, error: "Invalid user ID." });
+    }
+
+    try {
+        const user = await Users.findById(req.params.id);
+        if (!user) {
+            return res.status(404).json({ success: false, error: "User not found." });
+        }
+        const cart = user.cartData && typeof user.cartData === 'object' ? { ...user.cartData } : {};
+        for (const productId of Object.keys(cart)) cart[productId] = 0;
+        user.cartData = cart;
+        await user.save();
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("Admin could not clear user cart:", error);
+        return res.status(500).json({ success: false, error: "Cart could not be cleared." });
     }
 })
 
@@ -395,7 +612,7 @@ app.get('/popularinwomen',async (req,res)=>{
 
 // Creating Endpoint For Viewing and Updating the User Profile
 app.get('/profile',fetchUser,async (req,res)=>{
-    const user = await Users.findById(req.user.id).select('name email password');
+    const user = await Users.findById(req.user.id).select('name email deliveryAddress contactNumber password');
     if (!user) {
         return res.status(404).json({success:false,errors:"User account not found."});
     }
@@ -404,15 +621,17 @@ app.get('/profile',fetchUser,async (req,res)=>{
         profile:{
             name:user.name,
             email:user.email,
+            deliveryAddress:user.deliveryAddress || '',
+            contactNumber:user.contactNumber || '',
             hasPassword:Boolean(user.password),
         },
     });
 })
 
 app.patch('/profile',fetchUser,async (req,res)=>{
-    const { name, currentPassword, newPassword } = req.body || {};
-    if (name === undefined && currentPassword === undefined && newPassword === undefined) {
-        return res.status(400).json({success:false,errors:"Provide a name or password to update."});
+    const { name, deliveryAddress, contactNumber, currentPassword, newPassword } = req.body || {};
+    if (name === undefined && deliveryAddress === undefined && contactNumber === undefined && currentPassword === undefined && newPassword === undefined) {
+        return res.status(400).json({success:false,errors:"Provide a profile field to update."});
     }
 
     const user = await Users.findById(req.user.id);
@@ -424,6 +643,20 @@ app.patch('/profile',fetchUser,async (req,res)=>{
             return res.status(400).json({success:false,errors:"Name must be between 1 and 100 characters."});
         }
         user.name = name.trim();
+    }
+    if (deliveryAddress !== undefined) {
+        if (typeof deliveryAddress !== "string" || deliveryAddress.trim().length > 500) {
+            return res.status(400).json({success:false,errors:"Delivery address must be 500 characters or fewer."});
+        }
+        user.deliveryAddress = deliveryAddress.trim();
+    }
+    if (contactNumber !== undefined) {
+        if (typeof contactNumber !== "string" || contactNumber.trim().length > 30 ||
+            (contactNumber.trim() && (!/^[+()\d\s.-]{7,30}$/.test(contactNumber.trim()) ||
+                contactNumber.trim().replace(/\D/g, '').length < 7 || contactNumber.trim().replace(/\D/g, '').length > 15))) {
+            return res.status(400).json({success:false,errors:"Enter a valid contact number with 7 to 15 digits and common phone characters."});
+        }
+        user.contactNumber = contactNumber.trim();
     }
 
     let token;
@@ -444,7 +677,7 @@ app.patch('/profile',fetchUser,async (req,res)=>{
     }
     return res.json({
         success:true,
-        profile:{name:user.name,email:user.email,hasPassword:Boolean(user.password)},
+        profile:{name:user.name,email:user.email,deliveryAddress:user.deliveryAddress || '',contactNumber:user.contactNumber || '',hasPassword:Boolean(user.password)},
         ...(token ? {token} : {}),
     });
 })
